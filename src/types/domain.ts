@@ -52,6 +52,7 @@ export interface Profil {
   telephone?: string;
   role: RoleUtilisateur;
   actif: boolean;
+  passwordHash?: string;
   creeLe: string;
 }
 

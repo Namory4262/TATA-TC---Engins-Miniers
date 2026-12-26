@@ -504,12 +504,19 @@ export default function App() {
     );
   }
 
+  const handleRegisterLocal = async (profil: Profil) => {
+    await putEntity('profils', profil);
+    await refresh();
+    showToast(`Compte créé pour ${profil.nomComplet}.`);
+  };
+
   if (!currentUser) {
     return (
       <LoginView
         profils={snapshot.profils}
         pendingQrToken={pendingQrToken}
         onLoginSuccess={handleLogin}
+        onRegisterLocal={handleRegisterLocal}
       />
     );
   }

@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Lock, QrCode, ShieldCheck, Truck } from 'lucide-react';
-import { ROLE_LABELS, type Profil } from '../../types/domain';
+import { Lock, QrCode, ShieldCheck, Truck, UserPlus } from 'lucide-react';
+import { ROLE_LABELS, type Profil, type RoleUtilisateur } from '../../types/domain';
+import { hashPassword, verifyPassword } from '../../lib/crypto';
 import { isSupabaseConfigured, supabase } from '../../lib/supabase';
 import { PWAInstallButton } from '../pwa/PWAInstallButton';
 
@@ -8,19 +9,25 @@ interface LoginViewProps {
   profils: Profil[];
   pendingQrToken: string | null;
   onLoginSuccess: (profil: Profil) => void;
+  onRegisterLocal: (profil: Profil) => Promise<void>;
 }
 
-export function LoginView({ profils, pendingQrToken, onLoginSuccess }: LoginViewProps) {
-  const [email, setEmail] = useState(profils[0]?.email ?? 'admin@tata-tc.com');
+export function LoginView({ profils, pendingQrToken, onLoginSuccess, onRegisterLocal }: LoginViewProps) {
+  const [mode, setMode] = useState<'login' | 'signup'>('login');
+  const [nomComplet, setNomComplet] = useState('');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [role, setRole] = useState<RoleUtilisateur>('admin');
   const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   const activeProfils = profils.filter((p) => p.actif);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setInfo(null);
     const trimmedEmail = email.trim().toLowerCase();
     if (!trimmedEmail) {
       setError('Veuillez saisir votre adresse e-mail.');
@@ -63,13 +70,105 @@ export function LoginView({ profils, pendingQrToken, onLoginSuccess }: LoginView
         return;
       }
 
-      // Mode local hors connexion (IndexedDB) lorsque Supabase n'est pas encore configuré
+      // Mode local hors connexion (IndexedDB)
       const match = activeProfils.find((p) => p.email.toLowerCase() === trimmedEmail);
       if (!match) {
-        setError('Aucun compte actif trouvé pour cet e-mail. Choisissez un rôle ci-dessous ou contactez l\'administrateur.');
+        setError('Ce compte n\'existe pas encore. Cliquez sur l\'onglet « Créer un compte » ci-dessus pour vous inscrire, ou utilisez un accès rapide ci-dessous.');
         return;
       }
+      if (match.passwordHash) {
+        if (!password) {
+          setError('Veuillez saisir le mot de passe défini pour ce compte.');
+          return;
+        }
+        const ok = await verifyPassword(password, match.passwordHash);
+        if (!ok) {
+          setError('Mot de passe incorrect pour ce compte.');
+          return;
+        }
+      }
       onLoginSuccess(match);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSignup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setInfo(null);
+
+    const trimmedName = nomComplet.trim();
+    const trimmedEmail = email.trim().toLowerCase();
+
+    if (!trimmedName) {
+      setError('Veuillez saisir votre nom complet.');
+      return;
+    }
+    if (!trimmedEmail || !trimmedEmail.includes('@')) {
+      setError('Veuillez saisir une adresse e-mail valide.');
+      return;
+    }
+    if (password.length < 6) {
+      setError('Le mot de passe doit contenir au moins 6 caractères.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      if (isSupabaseConfigured && supabase) {
+        const { data, error: signUpErr } = await supabase.auth.signUp({
+          email: trimmedEmail,
+          password,
+          options: { data: { nom_complet: trimmedName } },
+        });
+        if (signUpErr || !data.user) {
+          setError(signUpErr?.message || 'Impossible de créer le compte sur Supabase.');
+          return;
+        }
+        if (!data.session) {
+          setInfo('Compte créé. Vérifiez votre boîte e-mail pour confirmer votre adresse avant de vous connecter.');
+          setMode('login');
+          return;
+        }
+        await supabase.from('profils').upsert({
+          id: data.user.id,
+          nom_complet: trimmedName,
+          email: trimmedEmail,
+          role: 'operateur',
+          actif: true,
+        });
+        onLoginSuccess({
+          id: data.user.id,
+          nomComplet: trimmedName,
+          email: trimmedEmail,
+          role: 'operateur',
+          actif: true,
+          creeLe: new Date().toISOString(),
+        });
+        return;
+      }
+
+      // Mode local (IndexedDB) : création de compte avec mot de passe haché PBKDF2
+      if (profils.some((p) => p.email.toLowerCase() === trimmedEmail)) {
+        setError('Un compte existe déjà avec cette adresse e-mail. Passez à l\'onglet « Se connecter ».');
+        return;
+      }
+
+      const passwordHash = await hashPassword(password);
+      const newProfil: Profil = {
+        id: crypto.randomUUID(),
+        nomComplet: trimmedName,
+        email: trimmedEmail,
+        role,
+        actif: true,
+        passwordHash,
+        creeLe: new Date().toISOString(),
+      };
+      await onRegisterLocal(newProfil);
+      onLoginSuccess(newProfil);
+    } catch {
+      setError('Une erreur est survenue lors de la création du compte. Veuillez réessayer.');
     } finally {
       setLoading(false);
     }
@@ -121,14 +220,51 @@ export function LoginView({ profils, pendingQrToken, onLoginSuccess }: LoginView
       <div className="flex flex-1 items-center justify-center p-6 sm:p-10">
         <div className="w-full max-w-md rounded-2xl border border-[#D8DEE6] bg-white p-6 sm:p-8">
           <div className="flex items-center gap-2 text-xs font-semibold text-[#B45309]">
-            <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Connexion obligatoire</span>
+            {mode === 'login' ? <Lock className="h-3.5 w-3.5" aria-hidden="true" /> : <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />}
+            <span>{isSupabaseConfigured ? 'Espace sécurisé Supabase' : 'Mode local hors connexion'}</span>
           </div>
-          <h2 className="mt-2 text-2xl font-bold text-[#111827]">Accéder à votre espace</h2>
+
+          {/* Sélecteur Connexion / Créer un compte */}
+          <div className="mt-4 grid grid-cols-2 gap-1 rounded-xl bg-[#F3F4F6] p-1">
+            <button
+              type="button"
+              onClick={() => {
+                setMode('login');
+                setError(null);
+                setInfo(null);
+              }}
+              className={`h-10 rounded-lg text-xs font-semibold transition ${
+                mode === 'login' ? 'bg-white text-[#111827] shadow-sm' : 'text-[#4B5563] hover:text-[#111827]'
+              }`}
+            >
+              Se connecter
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode('signup');
+                setError(null);
+                setInfo(null);
+              }}
+              className={`h-10 rounded-lg text-xs font-semibold transition ${
+                mode === 'signup' ? 'bg-white text-[#111827] shadow-sm' : 'text-[#4B5563] hover:text-[#111827]'
+              }`}
+            >
+              Créer un compte
+            </button>
+          </div>
+
+          <h2 className="mt-5 text-2xl font-bold text-[#111827]">
+            {mode === 'login' ? 'Accéder à votre espace' : 'Créer votre compte'}
+          </h2>
           <p className="mt-1 text-sm text-[#4B5563]">
-            {isSupabaseConfigured
-              ? 'Connectez-vous avec vos identifiants Supabase TATA TC.'
-              : 'Mode local actif (Supabase non relié) — sélectionnez un compte ou saisissez son e-mail.'}
+            {mode === 'login'
+              ? isSupabaseConfigured
+                ? 'Connectez-vous avec votre e-mail et votre mot de passe Supabase.'
+                : 'Connectez-vous avec votre compte, ou cliquez sur un rôle d\'essai ci-dessous.'
+              : isSupabaseConfigured
+                ? 'Inscrivez-vous avec votre adresse e-mail professionnelle.'
+                : 'Votre compte est enregistré dans cet appareil avec un mot de passe protégé.'}
           </p>
 
           {pendingQrToken && (
@@ -138,38 +274,87 @@ export function LoginView({ profils, pendingQrToken, onLoginSuccess }: LoginView
             </div>
           )}
 
-          <form onSubmit={(e) => void handleSubmit(e)} className="mt-6 space-y-4">
+          {info && (
+            <p className="mt-4 rounded-xl bg-[#DCFCE7] px-3.5 py-2.5 text-xs font-medium text-[#166534]">
+              {info}
+            </p>
+          )}
+
+          <form
+            onSubmit={(e) => void (mode === 'login' ? handleLogin(e) : handleSignup(e))}
+            className="mt-5 space-y-4"
+          >
+            {mode === 'signup' && (
+              <div>
+                <label htmlFor="signup-name" className="block text-xs font-semibold text-[#374151] mb-1.5">
+                  Nom complet
+                </label>
+                <input
+                  id="signup-name"
+                  type="text"
+                  autoComplete="name"
+                  required
+                  value={nomComplet}
+                  onChange={(e) => setNomComplet(e.target.value)}
+                  placeholder="Ex. Mamadou Keita"
+                  className="h-12 w-full rounded-xl border border-[#D8DEE6] bg-[#F9FAFB] px-4 text-sm text-[#111827] focus:border-[#B45309] focus:bg-white focus:outline-none"
+                />
+              </div>
+            )}
+
             <div>
-              <label htmlFor="login-email" className="block text-xs font-semibold text-[#374151] mb-1.5">
+              <label htmlFor="auth-email" className="block text-xs font-semibold text-[#374151] mb-1.5">
                 Adresse e-mail
               </label>
               <input
-                id="login-email"
+                id="auth-email"
                 type="email"
                 autoComplete="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="nom@tata-tc.com"
+                placeholder="vous@exemple.com"
                 className="h-12 w-full rounded-xl border border-[#D8DEE6] bg-[#F9FAFB] px-4 text-sm text-[#111827] focus:border-[#B45309] focus:bg-white focus:outline-none"
               />
             </div>
 
-            {isSupabaseConfigured && (
+            <div>
+              <label htmlFor="auth-password" className="block text-xs font-semibold text-[#374151] mb-1.5">
+                {mode === 'signup'
+                  ? 'Mot de passe (6 caractères minimum)'
+                  : isSupabaseConfigured
+                    ? 'Mot de passe'
+                    : 'Mot de passe (requis si compte créé)'}
+              </label>
+              <input
+                id="auth-password"
+                type="password"
+                autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                required={mode === 'signup' || isSupabaseConfigured}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder={mode === 'signup' ? 'Choisissez un mot de passe' : 'Votre mot de passe'}
+                className="h-12 w-full rounded-xl border border-[#D8DEE6] bg-[#F9FAFB] px-4 text-sm text-[#111827] focus:border-[#B45309] focus:bg-white focus:outline-none"
+              />
+            </div>
+
+            {mode === 'signup' && !isSupabaseConfigured && (
               <div>
-                <label htmlFor="login-password" className="block text-xs font-semibold text-[#374151] mb-1.5">
-                  Mot de passe
+                <label htmlFor="signup-role" className="block text-xs font-semibold text-[#374151] mb-1.5">
+                  Rôle
                 </label>
-                <input
-                  id="login-password"
-                  type="password"
-                  autoComplete="current-password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Votre mot de passe"
-                  className="h-12 w-full rounded-xl border border-[#D8DEE6] bg-[#F9FAFB] px-4 text-sm text-[#111827] focus:border-[#B45309] focus:bg-white focus:outline-none"
-                />
+                <select
+                  id="signup-role"
+                  value={role}
+                  onChange={(e) => setRole(e.target.value as RoleUtilisateur)}
+                  className="h-12 w-full rounded-xl border border-[#D8DEE6] bg-[#F9FAFB] px-4 text-sm font-medium text-[#111827] focus:border-[#B45309] focus:bg-white focus:outline-none"
+                >
+                  {(Object.keys(ROLE_LABELS) as RoleUtilisateur[]).map((r) => (
+                    <option key={r} value={r}>
+                      {ROLE_LABELS[r]}
+                    </option>
+                  ))}
+                </select>
               </div>
             )}
 
@@ -184,14 +369,18 @@ export function LoginView({ profils, pendingQrToken, onLoginSuccess }: LoginView
               disabled={loading}
               className="h-12 w-full rounded-xl bg-[#B45309] text-sm font-semibold text-white transition hover:bg-[#92400E] disabled:opacity-60"
             >
-              {loading ? 'Connexion...' : 'Se connecter'}
+              {loading
+                ? 'Traitement...'
+                : mode === 'login'
+                  ? 'Se connecter'
+                  : 'Créer mon compte et entrer'}
             </button>
           </form>
 
-          {!isSupabaseConfigured && (
+          {!isSupabaseConfigured && mode === 'login' && (
             <div className="mt-6 pt-5 border-t border-[#E5E7EB]">
               <div className="text-xs font-semibold text-[#4B5563] mb-3">
-                Accès rapide par rôle (test local hors ligne)
+                Ou entrer directement en mode test (sans mot de passe)
               </div>
               <div className="grid grid-cols-2 gap-2">
                 {activeProfils.slice(0, 4).map((p) => (
