@@ -1,0 +1,6 @@
+{
+  "name": "TATA TC – Engins Miniers",
+  "description": "Application web progressive (PWA) de gestion intelligente du parc d'engins miniers de TATA TC : suivi terrain hors connexion, QR codes, maintenances, alertes pannes et rapports PDF/Excel.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
