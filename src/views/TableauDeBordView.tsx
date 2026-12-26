@@ -149,24 +149,30 @@ export function TableauDeBordView({ engins, saisies, maintenances, alertes }: Ta
             </p>
           </div>
           <div className="h-64 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie
-                  data={dispoData}
-                  dataKey="value"
-                  nameKey="name"
-                  innerRadius={58}
-                  outerRadius={88}
-                  paddingAngle={3}
-                >
-                  {dispoData.map((entry) => (
-                    <Cell key={entry.name} fill={entry.color} />
-                  ))}
-                </Pie>
-                <Tooltip />
-                <Legend verticalAlign="bottom" height={32} />
-              </PieChart>
-            </ResponsiveContainer>
+            {kpis.total === 0 ? (
+              <div className="h-full flex items-center justify-center text-xs text-[#6B7280] text-center px-4">
+                Ajoutez vos engins pour afficher la disponibilité du parc.
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={dispoData}
+                    dataKey="value"
+                    nameKey="name"
+                    innerRadius={58}
+                    outerRadius={88}
+                    paddingAngle={3}
+                  >
+                    {dispoData.map((entry) => (
+                      <Cell key={entry.name} fill={entry.color} />
+                    ))}
+                  </Pie>
+                  <Tooltip />
+                  <Legend verticalAlign="bottom" height={32} />
+                </PieChart>
+              </ResponsiveContainer>
+            )}
           </div>
         </section>
 
@@ -176,15 +182,21 @@ export function TableauDeBordView({ engins, saisies, maintenances, alertes }: Ta
             <p className="text-xs text-[#4B5563]">Répartition complète du matériel actif</p>
           </div>
           <div className="h-64 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={byTypeData} margin={{ top: 8, right: 12, left: -16, bottom: 8 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EB" />
-                <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#4B5563' }} />
-                <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#4B5563' }} />
-                <Tooltip />
-                <Bar dataKey="count" name="Engins" fill="#111827" radius={[6, 6, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
+            {byTypeData.length === 0 ? (
+              <div className="h-full flex items-center justify-center text-xs text-[#6B7280] text-center px-4">
+                Aucun engin enregistré pour le moment.
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={byTypeData} margin={{ top: 8, right: 12, left: -16, bottom: 8 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EB" />
+                  <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#4B5563' }} />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#4B5563' }} />
+                  <Tooltip />
+                  <Bar dataKey="count" name="Engins" fill="#111827" radius={[6, 6, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            )}
           </div>
         </section>
 

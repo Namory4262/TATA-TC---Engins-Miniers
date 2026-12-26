@@ -310,3 +310,30 @@ create trigger trg_audit_engins after insert or update on public.engins for each
 create trigger trg_audit_saisies after insert or update on public.saisies_quotidiennes for each row execute function public.fn_journal_audit();
 create trigger trg_audit_maintenances after insert or update on public.maintenances for each row execute function public.fn_journal_audit();
 create trigger trg_audit_alertes after insert or update on public.alertes_pannes for each row execute function public.fn_journal_audit();
+
+-- Création automatique du profil lors d'une inscription Supabase Auth
+-- Le tout premier compte créé devient Administrateur ; les suivants deviennent Opérateur.
+create or replace function public.fn_creer_profil_auto()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  nb_profils integer;
+begin
+  select count(*) into nb_profils from public.profils;
+  insert into public.profils (id, nom_complet, email, role, actif)
+  values (
+    new.id,
+    coalesce(nullif(new.raw_user_meta_data ->> 'nom_complet', ''), split_part(new.email, '@', 1)),
+    new.email,
+    case when nb_profils = 0 then 'admin'::role_utilisateur else 'operateur'::role_utilisateur end,
+    true
+  )
+  on conflict (id) do nothing;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_auth_user_profil on auth.users;
+create trigger trg_auth_user_profil
+  after insert on auth.users
+  for each row execute function public.fn_creer_profil_auto();
+

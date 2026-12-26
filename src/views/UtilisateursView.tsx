@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CheckCircle2, Mail, RefreshCw, RotateCcw, Shield, UserPlus } from 'lucide-react';
+import { CheckCircle2, Mail, RefreshCw, RotateCcw, Shield, Upload, UserPlus } from 'lucide-react';
 import {
   EVENEMENT_EMAIL_LABELS,
   ROLE_LABELS,
@@ -11,7 +11,9 @@ import {
   type RoleUtilisateur,
   type SyncQueueItem,
 } from '../types/domain';
+import { compressImageFile } from '../lib/imageUtils';
 import { isSupabaseConfigured } from '../lib/supabase';
+import { BrandLogo } from '../components/ui/BrandLogo';
 import { formatDateFr } from '../components/ui/StateLabel';
 
 interface UtilisateursViewProps {
@@ -21,6 +23,9 @@ interface UtilisateursViewProps {
   reglesEmail: RegleAlerteEmail[];
   journauxEmail: JournalEmail[];
   syncQueue: SyncQueueItem[];
+  customLogoUrl?: string | null;
+  onUpdateLogo: (dataUrl: string) => Promise<void>;
+  onResetLogo: () => Promise<void>;
   onAddUser: (payload: { nomComplet: string; email: string; role: RoleUtilisateur; telephone?: string }) => Promise<void>;
   onChangeRole: (profil: Profil, role: RoleUtilisateur) => Promise<void>;
   onToggleAffectation: (enginId: string, utilisateurId: string) => Promise<void>;
@@ -37,6 +42,9 @@ export function UtilisateursView({
   reglesEmail,
   journauxEmail,
   syncQueue,
+  customLogoUrl,
+  onUpdateLogo,
+  onResetLogo,
   onAddUser,
   onChangeRole,
   onToggleAffectation,
@@ -50,6 +58,7 @@ export function UtilisateursView({
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<RoleUtilisateur>('operateur');
   const [telephone, setTelephone] = useState('');
+  const [confirmReset, setConfirmReset] = useState(false);
 
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -163,23 +172,27 @@ export function UtilisateursView({
                         Engins affectés à cet opérateur (droit d'accès RLS)
                       </div>
                       <div className="flex flex-wrap gap-2">
-                        {engins.map((e) => {
-                          const assigned = userEngins.includes(e.id);
-                          return (
-                            <button
-                              key={e.id}
-                              type="button"
-                              onClick={() => void onToggleAffectation(e.id, p.id)}
-                              className={`min-h-[34px] rounded-lg border px-2.5 font-mono text-xs font-semibold transition ${
-                                assigned
-                                  ? 'border-[#B45309] bg-[#FEF3C7] text-[#92400E]'
-                                  : 'border-[#D8DEE6] bg-white text-[#4B5563]'
-                              }`}
-                            >
-                              {e.numero}
-                            </button>
-                          );
-                        })}
+                        {engins.length === 0 ? (
+                          <span className="text-xs text-[#6B7280]">Aucun engin enregistré à affecter.</span>
+                        ) : (
+                          engins.map((e) => {
+                            const assigned = userEngins.includes(e.id);
+                            return (
+                              <button
+                                key={e.id}
+                                type="button"
+                                onClick={() => void onToggleAffectation(e.id, p.id)}
+                                className={`min-h-[34px] rounded-lg border px-2.5 font-mono text-xs font-semibold transition ${
+                                  assigned
+                                    ? 'border-[#B45309] bg-[#FEF3C7] text-[#92400E]'
+                                    : 'border-[#D8DEE6] bg-white text-[#4B5563]'
+                                }`}
+                              >
+                                {e.numero}
+                              </button>
+                            );
+                          })
+                        )}
                       </div>
                     </div>
                   )}
@@ -248,6 +261,11 @@ export function UtilisateursView({
                   </span>
                 </div>
               ))}
+              {journauxEmail.length === 0 && (
+                <p className="py-4 text-center text-xs text-[#6B7280]">
+                  Aucun envoi enregistré pour le moment.
+                </p>
+              )}
             </div>
           </section>
         </div>
@@ -331,6 +349,44 @@ export function UtilisateursView({
       {/* Supabase & offres gratuites */}
       {tab === 'config' && (
         <div className="space-y-4">
+          <div className="rounded-2xl border border-[#D8DEE6] bg-white p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-4">
+              <BrandLogo customLogoUrl={customLogoUrl} sizeClass="h-16 w-16" roundedClass="rounded-full" />
+              <div>
+                <h3 className="text-base font-bold text-[#111827]">Logo TATA TC</h3>
+                <p className="text-xs text-[#4B5563]">
+                  Affiché sur l'écran de connexion, le menu latéral et les étiquettes QR imprimables.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl bg-[#B45309] px-4 text-xs font-semibold text-white hover:bg-[#92400E]">
+                <Upload className="h-4 w-4" aria-hidden="true" />
+                Importer mon logo
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="sr-only"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    const res = await compressImageFile(file, 512, 0.85);
+                    await onUpdateLogo(res.dataUrl);
+                  }}
+                />
+              </label>
+              {customLogoUrl && (
+                <button
+                  type="button"
+                  onClick={() => void onResetLogo()}
+                  className="inline-flex h-10 items-center rounded-xl border border-[#D8DEE6] px-3 text-xs font-semibold text-[#111827]"
+                >
+                  Logo par défaut
+                </button>
+              )}
+            </div>
+          </div>
+
           <div className="rounded-2xl border border-[#D8DEE6] bg-white p-5 space-y-3">
             <div className="flex items-center gap-2">
               <Shield className="h-5 w-5 text-[#B45309]" aria-hidden="true" />
@@ -366,17 +422,41 @@ export function UtilisateursView({
 
           <div className="rounded-2xl border border-[#D8DEE6] bg-white p-5 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h4 className="text-sm font-bold text-[#111827]">Réinitialiser la base locale de démonstration</h4>
-              <p className="text-xs text-[#4B5563]">Recharge les 8 engins, saisies et maintenances d'exemple dans IndexedDB.</p>
+              <h4 className="text-sm font-bold text-[#111827]">Vider les données locales</h4>
+              <p className="text-xs text-[#4B5563]">
+                Supprime tous les engins, saisies, maintenances et comptes enregistrés sur cet appareil (aucune donnée de démonstration).
+              </p>
             </div>
-            <button
-              type="button"
-              onClick={() => void onResetLocalData()}
-              className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#D8DEE6] px-4 text-xs font-semibold text-[#111827] hover:bg-[#F9FAFB]"
-            >
-              <RotateCcw className="h-4 w-4" aria-hidden="true" />
-              Réinitialiser
-            </button>
+            {!confirmReset ? (
+              <button
+                type="button"
+                onClick={() => setConfirmReset(true)}
+                className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#FCA5A5] bg-[#FEF2F2] px-4 text-xs font-semibold text-[#B91C1C] hover:bg-[#FEE2E2]"
+              >
+                <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                Vider l'appareil
+              </button>
+            ) : (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setConfirmReset(false);
+                    await onResetLocalData();
+                  }}
+                  className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#B91C1C] px-4 text-xs font-semibold text-white hover:bg-[#991B1B]"
+                >
+                  Confirmer la suppression
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmReset(false)}
+                  className="inline-flex h-10 items-center rounded-xl border border-[#D8DEE6] px-3 text-xs font-semibold text-[#111827]"
+                >
+                  Annuler
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}

@@ -3,7 +3,6 @@ import { Camera, Plus, QrCode, Search, X } from 'lucide-react';
 import {
   ETAT_ENGIN_LABELS,
   TYPE_ENGIN_LABELS,
-  TYPE_ENGIN_PHOTOS,
   type Engin,
   type EtatEngin,
   type Profil,
@@ -117,7 +116,7 @@ export function EnginsView({ currentUser, engins, profils, onOpenEngin, onShowQr
         responsableId: form.responsableId || undefined,
         etat: form.etat,
         indexHoraireActuel: indexVal,
-        photoUrl: form.photoUrl || TYPE_ENGIN_PHOTOS[form.type] || undefined,
+        photoUrl: form.photoUrl || undefined,
         actif: true,
       });
       setModalOpen(false);
@@ -261,9 +260,27 @@ export function EnginsView({ currentUser, engins, profils, onOpenEngin, onShowQr
       </div>
 
       {filtered.length === 0 && (
-        <div className="rounded-2xl border border-[#D8DEE6] bg-white p-10 text-center">
-          <p className="text-sm font-semibold text-[#111827]">Aucun engin ne correspond à votre recherche.</p>
-          <p className="mt-1 text-xs text-[#4B5563]">Modifiez les filtres ou ajoutez un nouvel engin au parc.</p>
+        <div className="rounded-2xl border border-[#D8DEE6] bg-white p-10 text-center space-y-3">
+          <p className="text-sm font-semibold text-[#111827]">
+            {engins.length === 0
+              ? 'Aucun engin enregistré pour le moment.'
+              : 'Aucun engin ne correspond à votre recherche.'}
+          </p>
+          <p className="text-xs text-[#4B5563]">
+            {engins.length === 0
+              ? 'Ajoutez vos engins réels pour générer leurs fiches et leurs QR codes.'
+              : 'Modifiez les filtres ou ajoutez un nouvel engin au parc.'}
+          </p>
+          {engins.length === 0 && canCreate && (
+            <button
+              type="button"
+              onClick={() => setModalOpen(true)}
+              className="inline-flex h-11 items-center gap-2 rounded-xl bg-[#B45309] px-5 text-xs font-semibold text-white hover:bg-[#92400E]"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Ajouter mon premier engin
+            </button>
+          )}
         </div>
       )}
 

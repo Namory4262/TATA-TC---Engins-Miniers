@@ -266,7 +266,22 @@ export function AccueilView({
               </button>
             ))}
             {engins.length === 0 && (
-              <p className="py-6 text-center text-xs text-[#6B7280]">Aucun engin affecté à ce profil.</p>
+              <div className="py-6 text-center space-y-3">
+                <p className="text-xs text-[#6B7280]">
+                  {currentUser.role === 'operateur'
+                    ? 'Aucun engin affecté à ce profil.'
+                    : 'Aucun engin enregistré dans votre parc.'}
+                </p>
+                {(currentUser.role === 'admin' || currentUser.role === 'superviseur') && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('engins')}
+                    className="inline-flex h-10 items-center justify-center rounded-xl bg-[#B45309] px-4 text-xs font-semibold text-white hover:bg-[#92400E]"
+                  >
+                    Ajouter mon premier engin
+                  </button>
+                )}
+              </div>
             )}
           </div>
         </section>

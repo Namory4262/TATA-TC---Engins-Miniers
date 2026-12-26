@@ -21,9 +21,12 @@ import { ROLE_LABELS, type PageId, type Profil } from '../../types/domain';
 import { useOnlineStatus } from '../../lib/pwa';
 import { PWAInstallButton } from '../pwa/PWAInstallButton';
 
+import { BrandLogo } from '../ui/BrandLogo';
+
 interface AppShellProps {
   currentUser: Profil;
   activePage: PageId;
+  customLogoUrl?: string | null;
   pendingSyncCount: number;
   conflictCount: number;
   openAlertsCount: number;
@@ -50,6 +53,7 @@ const NAV_ITEMS: { id: PageId; label: string; shortLabel: string; icon: typeof H
 export function AppShell({
   currentUser,
   activePage,
+  customLogoUrl,
   pendingSyncCount,
   conflictCount,
   openAlertsCount,
@@ -90,10 +94,11 @@ export function AppShell({
       {/* Sidebar bureau */}
       <aside className="no-print hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 lg:left-0 bg-[#111827] text-white z-30">
         <div className="flex h-16 items-center gap-3 px-5 border-b border-white/10">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#D97706] text-[#111827] shrink-0">
-            <Truck className="h-5 w-5" aria-hidden="true" />
+          <BrandLogo customLogoUrl={customLogoUrl} sizeClass="h-10 w-10" roundedClass="rounded-full" />
+          <div className="leading-tight">
+            <div className="font-display text-base font-bold tracking-tight whitespace-nowrap">TATA TC</div>
+            <div className="text-[10px] text-[#9CA3AF] tracking-wide whitespace-nowrap">STTMS-SARL</div>
           </div>
-          <span className="font-display text-lg font-bold tracking-tight whitespace-nowrap">TATA TC</span>
         </div>
 
         <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1" aria-label="Navigation principale">
@@ -153,7 +158,12 @@ export function AppShell({
       <div className="flex-1 lg:pl-64 flex flex-col min-w-0">
         {/* En-tête compact (≤ 56px mobile, respecte la limite des 15% de barres fixes) */}
         <header className="no-print sticky top-0 z-20 flex h-14 lg:h-16 items-center justify-between gap-4 border-b border-[#D8DEE6] bg-white/95 backdrop-blur-sm px-4 lg:px-8">
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <BrandLogo
+              customLogoUrl={customLogoUrl}
+              sizeClass="h-8 w-8 lg:hidden"
+              roundedClass="rounded-full"
+            />
             <span className="lg:hidden font-display text-base font-bold text-[#111827] whitespace-nowrap shrink-0">
               TATA TC
             </span>

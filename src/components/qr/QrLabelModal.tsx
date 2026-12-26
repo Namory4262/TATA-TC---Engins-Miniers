@@ -1,13 +1,15 @@
 import { QRCodeSVG } from 'qrcode.react';
 import { Printer, X } from 'lucide-react';
 import { TYPE_ENGIN_LABELS, type Engin } from '../../types/domain';
+import { BrandLogo } from '../ui/BrandLogo';
 
 interface QrLabelModalProps {
   engin: Engin | null;
+  customLogoUrl?: string | null;
   onClose: () => void;
 }
 
-export function QrLabelModal({ engin, onClose }: QrLabelModalProps) {
+export function QrLabelModal({ engin, customLogoUrl, onClose }: QrLabelModalProps) {
   if (!engin) return null;
 
   const scanUrl = `${window.location.origin}/scan/${engin.qrToken}`;
@@ -28,7 +30,10 @@ export function QrLabelModal({ engin, onClose }: QrLabelModalProps) {
         </div>
 
         <div className="qr-print-sheet mt-5 rounded-xl border-2 border-[#111827] bg-white p-6 text-center">
-          <div className="text-xs font-bold tracking-widest text-[#B45309]">TATA TC · PARC MINIER</div>
+          <div className="flex items-center justify-center gap-2.5 mb-2">
+            <BrandLogo customLogoUrl={customLogoUrl} sizeClass="h-10 w-10" roundedClass="rounded-full" />
+            <div className="text-xs font-bold tracking-widest text-[#0B3B8C]">TATA TC · STTMS-SARL</div>
+          </div>
           <div className="mt-1 font-mono text-2xl font-bold text-[#111827] tabular-nums">{engin.numero}</div>
           <div className="mt-0.5 text-sm font-medium text-[#374151]">
             {TYPE_ENGIN_LABELS[engin.type]} · {engin.marque} {engin.modele}

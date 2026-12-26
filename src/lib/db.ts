@@ -13,18 +13,7 @@ import type {
   StatutMaintenanceCalcule,
   SyncQueueItem,
 } from '../types/domain';
-import {
-  SEED_AFFECTATIONS,
-  SEED_ALERTES,
-  SEED_AUDIT,
-  SEED_ENGINS,
-  SEED_HISTORIQUE_ETATS,
-  SEED_JOURNAUX_EMAIL,
-  SEED_MAINTENANCES,
-  SEED_PROFILS,
-  SEED_REGLES_EMAIL,
-  SEED_SAISIES,
-} from './seedData';
+import { SEED_REGLES_EMAIL } from './seedData';
 
 interface TataTCDatabase extends DBSchema {
   profils: { key: string; value: Profil };
@@ -40,6 +29,22 @@ interface TataTCDatabase extends DBSchema {
   syncQueue: { key: string; value: SyncQueueItem };
   meta: { key: string; value: { key: string; value: string } };
 }
+
+const LEGACY_DEMO_PROFIL_IDS = ['usr-admin-1', 'usr-sup-1', 'usr-mec-1', 'usr-ope-1'];
+const LEGACY_DEMO_ENGIN_IDS = ['eng-01', 'eng-02', 'eng-03', 'eng-04', 'eng-05', 'eng-06', 'eng-07', 'eng-08'];
+const LEGACY_DEMO_AFF_IDS = ['aff-01', 'aff-02'];
+const LEGACY_DEMO_SAISIE_IDS = ['sai-01', 'sai-02', 'sai-03', 'sai-04', 'sai-05', 'sai-06'];
+const LEGACY_DEMO_MAINT_IDS = ['mnt-01', 'mnt-02', 'mnt-03', 'mnt-04', 'mnt-05'];
+const LEGACY_DEMO_ALERTE_IDS = ['alt-01', 'alt-02', 'alt-03'];
+const LEGACY_DEMO_HIST_IDS = ['hst-01', 'hst-02', 'hst-03', 'hst-04'];
+const LEGACY_DEMO_AUDIT_IDS = ['aud-01', 'aud-02', 'aud-03'];
+const LEGACY_DEMO_EMAIL_IDS = ['eml-01', 'eml-02'];
+const LEGACY_DEMO_EMAILS = new Set([
+  'admin@tata-tc.com',
+  'superviseur@tata-tc.com',
+  'mecanicien@tata-tc.com',
+  'operateur@tata-tc.com',
+]);
 
 let dbPromise: Promise<IDBPDatabase<TataTCDatabase>> | null = null;
 
@@ -67,8 +72,11 @@ export function getDB(): Promise<IDBPDatabase<TataTCDatabase>> {
 
 export async function ensureSeeded(): Promise<void> {
   const db = await getDB();
-  const flag = await db.get('meta', 'seeded_v1');
-  if (flag) return;
+  const cleanFlag = await db.get('meta', 'clean_v2');
+  if (cleanFlag) return;
+
+  const existingRules = await db.getAll('reglesEmail');
+  const sessionRow = await db.get('meta', 'tata_tc_session_user_id');
 
   const tx = db.transaction(
     [
@@ -82,25 +90,44 @@ export async function ensureSeeded(): Promise<void> {
       'auditLogs',
       'reglesEmail',
       'journauxEmail',
+      'syncQueue',
       'meta',
     ],
     'readwrite'
   );
 
-  await Promise.all([
-    ...SEED_PROFILS.map((x) => tx.objectStore('profils').put(x)),
-    ...SEED_ENGINS.map((x) => tx.objectStore('engins').put(x)),
-    ...SEED_AFFECTATIONS.map((x) => tx.objectStore('affectations').put(x)),
-    ...SEED_SAISIES.map((x) => tx.objectStore('saisies').put(x)),
-    ...SEED_MAINTENANCES.map((x) => tx.objectStore('maintenances').put(x)),
-    ...SEED_ALERTES.map((x) => tx.objectStore('alertes').put(x)),
-    ...SEED_HISTORIQUE_ETATS.map((x) => tx.objectStore('historiqueEtats').put(x)),
-    ...SEED_AUDIT.map((x) => tx.objectStore('auditLogs').put(x)),
-    ...SEED_REGLES_EMAIL.map((x) => tx.objectStore('reglesEmail').put(x)),
-    ...SEED_JOURNAUX_EMAIL.map((x) => tx.objectStore('journauxEmail').put(x)),
-    tx.objectStore('meta').put({ key: 'seeded_v1', value: new Date().toISOString() }),
-  ]);
+  const ops: Promise<unknown>[] = [
+    ...LEGACY_DEMO_PROFIL_IDS.map((id) => tx.objectStore('profils').delete(id)),
+    ...LEGACY_DEMO_ENGIN_IDS.map((id) => tx.objectStore('engins').delete(id)),
+    ...LEGACY_DEMO_AFF_IDS.map((id) => tx.objectStore('affectations').delete(id)),
+    ...LEGACY_DEMO_SAISIE_IDS.map((id) => tx.objectStore('saisies').delete(id)),
+    ...LEGACY_DEMO_MAINT_IDS.map((id) => tx.objectStore('maintenances').delete(id)),
+    ...LEGACY_DEMO_ALERTE_IDS.map((id) => tx.objectStore('alertes').delete(id)),
+    ...LEGACY_DEMO_HIST_IDS.map((id) => tx.objectStore('historiqueEtats').delete(id)),
+    ...LEGACY_DEMO_AUDIT_IDS.map((id) => tx.objectStore('auditLogs').delete(id)),
+    ...LEGACY_DEMO_EMAIL_IDS.map((id) => tx.objectStore('journauxEmail').delete(id)),
+    tx.objectStore('meta').delete('seeded_v1'),
+    tx.objectStore('meta').put({ key: 'clean_v2', value: new Date().toISOString() }),
+  ];
 
+  // Si la session pointait vers un compte de démo supprimé, la réinitialiser
+  if (sessionRow && LEGACY_DEMO_PROFIL_IDS.includes(sessionRow.value)) {
+    ops.push(tx.objectStore('meta').delete('tata_tc_session_user_id'));
+  }
+
+  // Nettoyer les e-mails de démo des règles d'alerte ou initialiser les règles vides
+  if (existingRules.length === 0) {
+    ops.push(...SEED_REGLES_EMAIL.map((r) => tx.objectStore('reglesEmail').put(r)));
+  } else {
+    for (const rule of existingRules) {
+      const cleaned = rule.destinataires.filter((addr) => !LEGACY_DEMO_EMAILS.has(addr.toLowerCase()));
+      if (cleaned.length !== rule.destinataires.length) {
+        ops.push(tx.objectStore('reglesEmail').put({ ...rule, destinataires: cleaned }));
+      }
+    }
+  }
+
+  await Promise.all(ops);
   await tx.done;
 }
 
@@ -238,4 +265,20 @@ export async function putEntity<K extends StoreNames<TataTCDatabase>>(
 export async function deleteSyncItem(id: string): Promise<void> {
   const db = await getDB();
   await db.delete('syncQueue', id);
+}
+
+export async function getMeta(key: string): Promise<string | null> {
+  const db = await getDB();
+  const row = await db.get('meta', key);
+  return row?.value ?? null;
+}
+
+export async function setMeta(key: string, value: string): Promise<void> {
+  const db = await getDB();
+  await db.put('meta', { key, value });
+}
+
+export async function deleteMeta(key: string): Promise<void> {
+  const db = await getDB();
+  await db.delete('meta', key);
 }

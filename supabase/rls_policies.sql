@@ -32,6 +32,8 @@ $$;
 -- PROFILS
 create policy "Lecture profils authentifiés" on public.profils
   for select to authenticated using (id = auth.uid() or public.role_courant() in ('admin', 'superviseur', 'mecanicien'));
+create policy "Utilisateur crée son profil initial" on public.profils
+  for insert to authenticated with check (id = auth.uid() and role = 'operateur');
 create policy "Admin gère les profils" on public.profils
   for all to authenticated using (public.role_courant() = 'admin') with check (public.role_courant() = 'admin');
 

@@ -17,10 +17,13 @@ import {
   type TypeSaisie,
 } from './types/domain';
 import {
+  deleteMeta,
   generateUuid,
+  getMeta,
   loadSnapshot,
   putEntity,
   resetLocalData,
+  setMeta,
   type FleetSnapshot,
 } from './lib/db';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
@@ -41,6 +44,7 @@ import { RapportsView } from './views/RapportsView';
 import { UtilisateursView } from './views/UtilisateursView';
 
 const SESSION_KEY = 'tata_tc_session_user_id';
+const LOGO_KEY = 'custom_logo_url';
 
 function readInitialQrToken(): string | null {
   const path = window.location.pathname;
@@ -51,6 +55,7 @@ function readInitialQrToken(): string | null {
 export default function App() {
   const [snapshot, setSnapshot] = useState<FleetSnapshot | null>(null);
   const [currentUser, setCurrentUser] = useState<Profil | null>(null);
+  const [customLogoUrl, setCustomLogoUrl] = useState<string | null>(null);
   const [activePage, setActivePage] = useState<PageId>('accueil');
   const [selectedEnginId, setSelectedEnginId] = useState<string | null>(null);
   const [prefillEnginId, setPrefillEnginId] = useState<string | undefined>();
@@ -75,8 +80,12 @@ export default function App() {
 
   useEffect(() => {
     void (async () => {
-      const snap = await refresh();
-      const savedId = window.sessionStorage.getItem(SESSION_KEY);
+      const [snap, savedLogo, savedId] = await Promise.all([
+        refresh(),
+        getMeta(LOGO_KEY),
+        getMeta(SESSION_KEY),
+      ]);
+      if (savedLogo) setCustomLogoUrl(savedLogo);
       if (savedId) {
         const found = snap.profils.find((p) => p.id === savedId && p.actif);
         if (found) setCurrentUser(found);
@@ -145,7 +154,7 @@ export default function App() {
 
   const handleLogin = (profil: Profil) => {
     setCurrentUser(profil);
-    window.sessionStorage.setItem(SESSION_KEY, profil.id);
+    void setMeta(SESSION_KEY, profil.id);
     if (!pendingQrToken) setActivePage('accueil');
   };
 
@@ -153,9 +162,21 @@ export default function App() {
     if (isSupabaseConfigured && supabase) {
       await supabase.auth.signOut().catch(() => {});
     }
-    window.sessionStorage.removeItem(SESSION_KEY);
+    await deleteMeta(SESSION_KEY);
     setCurrentUser(null);
     setActivePage('accueil');
+  };
+
+  const handleUpdateLogo = async (dataUrl: string) => {
+    setCustomLogoUrl(dataUrl);
+    await setMeta(LOGO_KEY, dataUrl);
+    showToast('Logo TATA TC mis à jour.');
+  };
+
+  const handleResetLogo = async () => {
+    setCustomLogoUrl(null);
+    await deleteMeta(LOGO_KEY);
+    showToast('Logo par défaut rétabli.');
   };
 
   const handleOpenEngin = (enginId: string) => {
@@ -337,19 +358,35 @@ export default function App() {
   }) => {
     const now = new Date().toISOString();
     const clientUuid = generateUuid();
+    const offline = !navigator.onLine;
     const maint: Maintenance = {
       id: generateUuid(),
       clientUuid,
       ...payload,
       version: 1,
-      syncStatut: 'synchronise',
+      syncStatut: offline || !isSupabaseConfigured ? 'en_attente' : 'synchronise',
       creeLe: now,
       modifieLe: now,
     };
     await putEntity('maintenances', maint);
+    if (maint.syncStatut === 'en_attente') {
+      const enginNum = snapshot?.engins.find((e) => e.id === payload.enginId)?.numero ?? 'Engin';
+      await putEntity('syncQueue', {
+        id: generateUuid(),
+        clientUuid,
+        entite: 'maintenance',
+        enginNumero: enginNum,
+        resume: `Maintenance ${payload.type} — ${payload.travaux}`,
+        aPhoto: false,
+        statut: 'en_attente',
+        tentatives: 0,
+        creeLe: now,
+        donneesLocales: { maintenanceId: maint.id, enginId: payload.enginId },
+      });
+    }
     await refresh();
     setActivePage('maintenances');
-    showToast('Maintenance enregistrée.');
+    showToast(offline ? 'Maintenance enregistrée hors connexion.' : 'Maintenance enregistrée.');
   };
 
   const handleCompleteMaintenance = async (m: Maintenance) => {
@@ -409,7 +446,7 @@ export default function App() {
     showToast('Contrôle validé.');
   };
 
-  const handleSyncNow = async () => {
+  const handleSyncNow = useCallback(async () => {
     if (!snapshot) return;
     const pending = snapshot.syncQueue.filter((q) => q.statut === 'en_attente');
     if (pending.length === 0) {
@@ -429,10 +466,27 @@ export default function App() {
           await putEntity('saisies', { ...s, syncStatut: 'synchronise' });
         }
       }
+      if (item.entite === 'maintenance') {
+        const m = snapshot.maintenances.find((x) => x.clientUuid === item.clientUuid);
+        if (m) {
+          await putEntity('maintenances', { ...m, syncStatut: 'synchronise' });
+        }
+      }
     }
     await refresh();
     showToast(`${pending.length} élément(s) synchronisé(s) sans doublon.`);
-  };
+  }, [snapshot, refresh, showToast]);
+
+  // Synchronisation automatique au retour du réseau
+  useEffect(() => {
+    const onBackOnline = () => {
+      if (snapshot?.syncQueue.some((q) => q.statut === 'en_attente')) {
+        void handleSyncNow();
+      }
+    };
+    window.addEventListener('online', onBackOnline);
+    return () => window.removeEventListener('online', onBackOnline);
+  }, [snapshot, handleSyncNow]);
 
   const handleResolveConflict = async (item: SyncQueueItem, choice: 'local' | 'serveur') => {
     await putEntity('syncQueue', {
@@ -492,8 +546,12 @@ export default function App() {
 
   const handleResetLocalData = async () => {
     await resetLocalData();
+    await deleteMeta(SESSION_KEY);
+    setCurrentUser(null);
+    setSelectedEnginId(null);
+    setActivePage('accueil');
     await refresh();
-    showToast('Données locales de démonstration réinitialisées.');
+    showToast('Données locales effacées.');
   };
 
   if (!snapshot) {
@@ -515,6 +573,8 @@ export default function App() {
       <LoginView
         profils={snapshot.profils}
         pendingQrToken={pendingQrToken}
+        customLogoUrl={customLogoUrl}
+        onUpdateLogo={handleUpdateLogo}
         onLoginSuccess={handleLogin}
         onRegisterLocal={handleRegisterLocal}
       />
@@ -531,6 +591,7 @@ export default function App() {
       <AppShell
         currentUser={currentUser}
         activePage={activePage}
+        customLogoUrl={customLogoUrl}
         pendingSyncCount={pendingSyncCount}
         conflictCount={conflictCount}
         openAlertsCount={openAlertsCount}
@@ -574,7 +635,7 @@ export default function App() {
           />
         )}
 
-        {activePage === 'fiche_engin' && selectedEngin && (
+        {activePage === 'fiche_engin' && (selectedEngin ? (
           <FicheEnginView
             engin={selectedEngin}
             profils={snapshot.profils}
@@ -589,7 +650,18 @@ export default function App() {
             }}
             onShowQr={setQrLabelEngin}
           />
-        )}
+        ) : (
+          <div className="rounded-2xl border border-[#D8DEE6] bg-white p-10 text-center space-y-3">
+            <p className="text-sm font-semibold text-[#111827]">Aucun engin sélectionné.</p>
+            <button
+              type="button"
+              onClick={() => setActivePage('engins')}
+              className="inline-flex h-11 items-center rounded-xl bg-[#B45309] px-5 text-xs font-semibold text-white hover:bg-[#92400E]"
+            >
+              Aller à la liste des engins
+            </button>
+          </div>
+        ))}
 
         {activePage === 'nouvelle_saisie' && (
           <NouvelleSaisieView
@@ -667,6 +739,9 @@ export default function App() {
             reglesEmail={snapshot.reglesEmail}
             journauxEmail={snapshot.journauxEmail}
             syncQueue={snapshot.syncQueue}
+            customLogoUrl={customLogoUrl}
+            onUpdateLogo={handleUpdateLogo}
+            onResetLogo={handleResetLogo}
             onAddUser={handleAddUser}
             onChangeRole={handleChangeRole}
             onToggleAffectation={handleToggleAffectation}
@@ -685,7 +760,7 @@ export default function App() {
         onSelectToken={(token) => openByQrToken(token)}
       />
 
-      <QrLabelModal engin={qrLabelEngin} onClose={() => setQrLabelEngin(null)} />
+      <QrLabelModal engin={qrLabelEngin} customLogoUrl={customLogoUrl} onClose={() => setQrLabelEngin(null)} />
 
       {toast && (
         <div

@@ -107,6 +107,21 @@ export function NouvelleMaintenanceView({
         </p>
       </div>
 
+      {engins.length === 0 ? (
+        <div className="py-10 text-center space-y-3">
+          <p className="text-sm font-semibold text-[#111827]">Aucun engin enregistré.</p>
+          <p className="text-xs text-[#4B5563]">
+            Ajoutez d'abord vos engins dans l'onglet « Engins » avant de planifier une maintenance.
+          </p>
+          <button
+            type="button"
+            onClick={onCancel}
+            className="inline-flex h-11 items-center rounded-xl border border-[#D8DEE6] px-5 text-xs font-semibold text-[#111827]"
+          >
+            Retour
+          </button>
+        </div>
+      ) : (
       <form onSubmit={(e) => void handleSubmit(e)} className="mt-5 space-y-4">
         <div className="grid grid-cols-2 gap-2">
           {(['preventive', 'corrective'] as TypeMaintenance[]).map((t) => (
@@ -268,6 +283,7 @@ export function NouvelleMaintenanceView({
           </button>
         </div>
       </form>
+      )}
     </div>
   );
 }
